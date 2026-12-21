@@ -21,11 +21,11 @@
 #   Reasoning arrives on the `reasoning` field (inkling parser).
 #
 # IMAGE / VERSION
-#   No stable vLLM contains it (PR #69028 merged 2026-11-21, after v0.34.0). This
-#   preset expects the from-source nightly build:
-#     ./build.sh --vllm-ref 647a76866b4559a74e27d1c6b55fbffe85c07ce4
-#   (= the commit vllm/vllm-openai:nightly-aarch64 was built from -> exact
-#   base/source lockstep; includes #69168 sm120 small-M GEMM + #69021 SM12x TMA).
+#   Landed in PR #69028 (2026-11-21, included in v0.35.0+). build.lock currently
+#   pins the from-source nightly build:
+#     ./build.sh --vllm-ref 5abeebdb5b181f4c625f00d58ae0cabb58c179d0
+#   (= the commit vllm/vllm-openai:nightly-aarch64 sha256:c5345009… was built
+#   from -> exact base/source lockstep; torch 2.14.0+cu132, flashinfer 0.7.7).
 #   IMAGE=vllm/vllm-openai:inkling-2-mini also works (pre-merge snapshot).
 #
 # FLAGS DELIBERATELY *NOT* PASSED
@@ -34,12 +34,12 @@
 #                          would flatten the mixed allocation.
 #   --attention-backend  : the model ships its own relative-bias attention ops.
 #
-# KNOWN OPEN ISSUES (as of 2026-11-22)
+# KNOWN OPEN ISSUES (as of 2026-12-21)
 #   #69181  ~3 GB of over-reserved bf16 conv state per request group on SM12x;
 #           keep --max-num-seqs low (default 8).
-#   #69267 / #69241  streaming tool calls: the inkling tool parser re-parses the
-#           whole argument per delta and/or streams arguments as ''. Use
-#           stream=false for tool-call turns.
+#   #69241  streaming tool calls: JSON-encoded string arguments stream as ''
+#           (#69267 per-delta re-parse is fixed in 5abeebdb). Use stream=false
+#           for tool-call turns.
 #
 # Run ./download-inkling-2-mini.sh once first to populate the HF cache.
 #
@@ -85,7 +85,7 @@ vllm_args=(
   --port 8000
   # 262144 = upstream's Spark cap (native is 1M). Cheap here: 20/24 layers are
   # 1024-token SWA, so only 4 global layers hold full-length KV -- at 0.70 util
-  # vLLM reports 1,384,695 KV tokens = 5.28x concurrency at 262144 (measured).
+  # on 5abeebdb vLLM reports 1,860,042 KV tokens = 7.10x concurrency at 262144.
   # 1M is not attempted: unified-memory OOM risk. Override via MAX_MODEL_LEN.
   --max-model-len "${MAX_MODEL_LEN:-262144}"
   # Decode-bound MoE: big batches don't help and #69181's conv-state over-reserve

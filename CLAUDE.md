@@ -28,7 +28,7 @@ DETACH=1 ./run.sh Qwen/Qwen3-8B          # detached server, restarts on boot
 ./run-qwen3.6-35b-a3b.sh [--mtp]                 # tuned preset for nvidia/Qwen3.6-35B-A3B-NVFP4
 ./run-gemma4-12b.sh [--no-tools]             # tuned preset for RedHatAI/gemma-4-12B-it-NVFP4 (multimodal)
 ./run-qwen3.8-27b-prismaaqua.sh [--no-spec]      # tuned preset for rdtand/Qwen3.8-27B-PrismaAQUA-5.5bit-vllm
-./run-inkling-2-mini.sh [--dspark] [--no-tools]  # thinkingmachines/Inkling-2-Mini (needs the 647a7686 nightly build)
+./run-inkling-2-mini.sh [--dspark] [--no-tools]  # thinkingmachines/Inkling-2-Mini (needs >= v0.35.0 or the 5abeebdb nightly build)
 
 (cd observability && docker compose up -d) # Prometheus + Grafana on the server's /metrics (localhost:3000)
 
@@ -272,21 +272,22 @@ into `Dockerfile` → image tagged `vllm-spark:<short-commit>`, `:latest`, and
   Reuses the unified-memory OOM safety scaffolding verbatim.
 - `run-inkling-2-mini.sh` serves `thinkingmachines/Inkling-2-Mini` (looped
   multimodal MoE, `Inkling2LoopForConditionalGeneration`, 26B/3.5B active,
-  ModelOpt NVFP4 experts + MXFP8 last 4 layers, bundled DSpark draft). **Not in
-  any stable vLLM** (PR #69028 merged 2026-11-21, after v0.34.0), so it needs the
-  build `./build.sh --vllm-ref 647a76866b4559a74e27d1c6b55fbffe85c07ce4` — that SHA
-  is exactly what `nightly-aarch64` (digest `sha256:135d65d5…`) was built from, so
-  base/source lockstep holds, and it includes #69168 (sm120 small-M GEMM) and
-  #69021 (SM12x TMA). The official `vllm/vllm-openai:inkling-2-mini` image also
-  works (pre-merge snapshot, CUDA 13.0.3; smoke-tested) via `IMAGE=`. No
-  `--quantization` (auto-detects as `inkling2`); `GPU_MEM_UTIL` defaults to
-  **0.70** — on CUDA the unset default is now **1.0** (extensible KV cache), which
-  is wrong on unified memory. **Context defaults to 262144** (upstream's Spark
-  cap; native is 1M): 20/24 layers are 1024-token SWA, so only 4 global layers
-  keep full-length KV; at 0.70 util vLLM reports **1,384,695 KV tokens, 5.28x
-  concurrency at 262144** (measured; it reported 713k at 65536 — the figure
-  scales with max_model_len because SWA layers are fixed-size per request).
-  1M is untested — unified-memory OOM risk.
+  ModelOpt NVFP4 experts + MXFP8 last 4 layers, bundled DSpark draft). Landed in
+  PR #69028 (2026-11-21, in `v0.35.0+`); `build.lock` currently pins the
+  `5abeebdb` nightly build
+  (`./build.sh --vllm-ref 5abeebdb5b181f4c625f00d58ae0cabb58c179d0`, exact
+  base/source lockstep with `nightly-aarch64` `sha256:c5345009…`, torch
+  2.14.0+cu132, flashinfer 0.7.7, transformers 5.27.1). The official
+  `vllm/vllm-openai:inkling-2-mini` image also works (pre-merge snapshot, CUDA
+  13.0.3; smoke-tested) via `IMAGE=`. No `--quantization` (auto-detects as
+  `inkling2`); `GPU_MEM_UTIL` defaults to **0.70** — on CUDA the unset default
+  is now **1.0** (extensible KV cache), which is wrong on unified memory.
+  **Context defaults to 262144** (upstream's Spark cap; native is 1M): 20/24
+  layers are 1024-token SWA, so only 4 global layers keep full-length KV; at
+  0.70 util on `5abeebdb` vLLM reports **1,860,042 KV tokens, 7.10x concurrency
+  at 262144** (up from 1,384,695 / 5.28x on `647a7686`; it reported 713k at
+  65536 — the figure scales with max_model_len because SWA layers are fixed-size
+  per request). 1M is untested — unified-memory OOM risk.
   Prefill, not memory, is the cost at long context. The MoE runs on the native `moe_sm120` kernels
   (`is_device_capability_family(120)` is True on GB10) and **logs nothing about
   it** — absence of a MoE line in the backends table is not a fallback.
@@ -296,5 +297,6 @@ into `Dockerfile` → image tagged `vllm-spark:<short-commit>`, `:latest`, and
   slower here** — 36.0 tok/s at temp 0, acceptance length 2.1–2.7 of 7, −15% KV —
   and `num_speculative_tokens` is **hard-fixed at 7** (block size − 1; vLLM
   rejects other values). Open upstream issues: #69181 (~3 GB conv-state
-  over-reserve on SM12x; keep `--max-num-seqs` low), #69267/#69241 (streaming tool
-  calls; use `stream=false` for tool turns).
+  over-reserve on SM12x; keep `--max-num-seqs` low), #69241 (JSON-string tool
+  arguments streaming as `''`; #69267 per-delta re-parse is fixed in `5abeebdb`
+  — still prefer `stream=false` for tool turns).
