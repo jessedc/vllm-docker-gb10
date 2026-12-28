@@ -78,7 +78,7 @@
 # Usage:
 #   ./run-qwen3.8-27b-prismaaqua.sh              # foreground, MTP spec decode (default)
 #   ./run-qwen3.8-27b-prismaaqua.sh --no-spec    # plain autoregressive decode
-#   DETACH=1 ./run-qwen3.8-27b-prismaaqua.sh     # background server
+#   DETACH=1 ./run-qwen3.8-27b-prismaaqua.sh     # background server (RESTART=unless-stopped)
 #   ./run-qwen3.8-27b-prismaaqua.sh --max-num-seqs 8   # append/override any vllm serve flag
 #
 # Env: IMAGE, PORT, HF_TOKEN, HF_HOME, GPU_MEM_UTIL, MAX_NUM_SEQS, MAX_MODEL_LEN,
@@ -253,10 +253,9 @@ echo ">>> mem trace:  $MEM_LOG"
 echo ">>> compile:    MAX_JOBS=${COMPILE_JOBS:-2}  mem-cap=${MEM_LIMIT:-none}  cache=$CACHE_HOME"
 
 if [[ "${DETACH:-0}" == 1 ]]; then
-  # RESTART defaults to "no": a model that can OOM the host on a cold compile must
-  # not auto-restart into a crash loop after a reboot. Opt back in with
-  # RESTART=unless-stopped once the JIT/autotune cache is warm.
-  docker_flags+=(-d --name "$NAME" --restart "${RESTART:-no}")
+  # RESTART defaults to "unless-stopped": run until explicitly stopped, surviving
+  # crashes and host reboots. Set RESTART=no to disable auto-restart.
+  docker_flags+=(-d --name "$NAME" --restart "${RESTART:-unless-stopped}")
   run=(docker run "${docker_flags[@]}" "$IMAGE" "${vllm_args[@]}" "${passthrough[@]+"${passthrough[@]}"}")
   set -x
   "${run[@]}"
