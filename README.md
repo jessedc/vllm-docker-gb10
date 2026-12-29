@@ -36,6 +36,8 @@ API is on `http://localhost:8000/v1`.
 | `download-qwen3.6-27b-unsloth.sh` | Pre-fetches the unsloth 27B NVFP4 checkpoint into the HF cache | Helper for the preset above |
 | `run-qwen3.8-27b-prismaaqua.sh` | Tuned preset for `rdtand/Qwen3.8-27B-PrismaAQUA-5.5bit-vllm` (mixed-precision, built-in MTP) | Single-purpose template |
 | `download-qwen3.8-27b-prismaaqua.sh` | Pre-fetches the Qwen3.8-27B PrismaAQUA checkpoint into the HF cache | Helper for the preset above |
+| `run-inkling-2-mini.sh` | Tuned preset for `thinkingmachines/Inkling-2-Mini` (looped multimodal MoE) | Single-purpose template |
+| `download-inkling-2-mini.sh` | Pre-fetches the Inkling-2-Mini checkpoint into the HF cache | Helper for the preset above |
 | `observability/` | One-command Prometheus + Grafana stack for the server's `/metrics` | Reusable across models |
 
 Everything targets `sm_121a` (GB10); building for a different GPU means changing
