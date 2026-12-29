@@ -14,7 +14,7 @@ services:
   prometheus:
     image: prom/prometheus:latest
     container_name: vllm-prometheus
-    restart: unless-stopped
+    restart: "no"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -30,7 +30,7 @@ services:
   grafana:
     image: grafana/grafana:latest
     container_name: vllm-grafana
-    restart: unless-stopped
+    restart: "no"
     depends_on:
       - prometheus
     ports:

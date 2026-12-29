@@ -36,6 +36,8 @@ API is on `http://localhost:8000/v1`.
 | `download-qwen3.6-27b-unsloth.sh` | Pre-fetches the unsloth 27B NVFP4 checkpoint into the HF cache | Helper for the preset above |
 | `run-qwen3.8-27b-prismaaqua.sh` | Tuned preset for `rdtand/Qwen3.8-27B-PrismaAQUA-5.5bit-vllm` (mixed-precision, built-in MTP) | Single-purpose template |
 | `download-qwen3.8-27b-prismaaqua.sh` | Pre-fetches the Qwen3.8-27B PrismaAQUA checkpoint into the HF cache | Helper for the preset above |
+| `run-inkling-2-mini.sh` | Tuned preset for `thinkingmachines/Inkling-2-Mini` (looped multimodal MoE) | Single-purpose template |
+| `download-inkling-2-mini.sh` | Pre-fetches the Inkling-2-Mini checkpoint into the HF cache | Helper for the preset above |
 | `observability/` | One-command Prometheus + Grafana stack for the server's `/metrics` | Reusable across models |
 
 Everything targets `sm_121a` (GB10); building for a different GPU means changing
@@ -199,7 +201,7 @@ default** here (measured +79%, see below) — rather than an external drafter:
 ./run-qwen3.6-27b-unsloth.sh           # foreground, MTP spec decode (default; num_speculative_tokens=2)
 ./run-qwen3.6-27b-unsloth.sh --no-spec # disable MTP -> plain autoregressive decode
 ./run-qwen3.6-27b-unsloth.sh --no-reasoning-parser  # return the raw <think> trace in `content`
-DETACH=1 ./run-qwen3.6-27b-unsloth.sh  # background server (RESTART=no by default)
+DETACH=1 ./run-qwen3.6-27b-unsloth.sh  # background server (RESTART=unless-stopped by default)
 ```
 
 > **Thinking / reasoning traces.** This model thinks by default, and its
@@ -219,7 +221,7 @@ NVFP4 is auto-detected (`compressed-tensors`), so there is no `--quantization`;
 the attention backend is **left to auto-pick** because forcing FlashInfer breaks
 this model's multimodal attention (same as gemma4). It inherits the full
 unified-memory safety machinery described above (`MAX_JOBS=2`, autotuner off,
-`CACHE_HOME` persistence, `--memory 112g`, `RESTART=no`, `logs/` memtrace).
+`CACHE_HOME` persistence, `--memory 112g`, `RESTART=unless-stopped`, `logs/` memtrace).
 
 > **b12x, measured — read before trusting the guide's flags.** The guide tells
 > you to pass `--moe-backend flashinfer_b12x` "or get 2× slower inference." On
@@ -260,7 +262,7 @@ unsloth preset above serves, so vLLM v0.27.1 and the base image's transformers
 ./download-qwen3.8-27b-prismaaqua.sh      # fetch the checkpoint into the HF cache (~22 GiB)
 ./run-qwen3.8-27b-prismaaqua.sh           # foreground, MTP spec decode (default; num_speculative_tokens=3)
 ./run-qwen3.8-27b-prismaaqua.sh --no-spec # disable MTP -> plain autoregressive decode
-DETACH=1 ./run-qwen3.8-27b-prismaaqua.sh  # background server (RESTART=no by default)
+DETACH=1 ./run-qwen3.8-27b-prismaaqua.sh  # background server (RESTART=unless-stopped by default)
 ```
 
 The whole mixed allocation is **auto-detected**: `config.json` declares
@@ -318,7 +320,7 @@ its own `generation_config.json` with the Qwen3.8 defaults.
 
 It inherits the full unified-memory safety machinery described above
 (`MAX_JOBS=2`, autotuner off, `CACHE_HOME` persistence, `--memory 112g`,
-`RESTART=no`, `logs/` memtrace).
+`RESTART=unless-stopped`, `logs/` memtrace).
 
 ## Notes
 
