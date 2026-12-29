@@ -38,6 +38,8 @@ API is on `http://localhost:8000/v1`.
 | `download-qwen3.8-27b-prismaaqua.sh` | Pre-fetches the Qwen3.8-27B PrismaAQUA checkpoint into the HF cache | Helper for the preset above |
 | `run-inkling-2-mini.sh` | Tuned preset for `thinkingmachines/Inkling-2-Mini` (looped multimodal MoE) | Single-purpose template |
 | `download-inkling-2-mini.sh` | Pre-fetches the Inkling-2-Mini checkpoint into the HF cache | Helper for the preset above |
+| `run-muse-glimmer-1.5.sh` | Tuned preset for `meta-models/Muse-Glimmer-1.5-30B-NVFP4` (multimodal, Humming W4A16 + DFlash2) | Single-purpose template |
+| `download-muse-glimmer-1.5.sh` | Pre-fetches Muse Glimmer 1.5 (NVFP4 or `--bf16`) + DFlash2 drafter into the HF cache | Helper for the preset above |
 | `observability/` | One-command Prometheus + Grafana stack for the server's `/metrics` | Reusable across models |
 
 Everything targets `sm_121a` (GB10); building for a different GPU means changing
@@ -321,6 +323,51 @@ its own `generation_config.json` with the Qwen3.8 defaults.
 It inherits the full unified-memory safety machinery described above
 (`MAX_JOBS=2`, autotuner off, `CACHE_HOME` persistence, `--memory 112g`,
 `RESTART=unless-stopped`, `logs/` memtrace).
+
+#### Muse Glimmer 1.5 NVFP4 + DFlash2 (`run-muse-glimmer-1.5.sh`)
+
+Serves Meta's [`meta-models/Muse-Glimmer-1.5-30B-NVFP4`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4)
+(dense 29.6B multimodal vision-language model — images + video, 1M-token native
+context, 39 sliding-window layers + 13 global layers with 2 KV heads) paired
+with its DFlash2 assistant drafter (`meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant`),
+following the [vLLM DGX Spark blog](https://vllm.ai/blog/2026-12-21-muse-glimmer-1-5),
+[vLLM recipe](https://recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B?hardware=dgx_spark_gb10&variant=nvfp4),
+and [Unsloth Muse Glimmer docs](https://unsloth.ai/docs/models/muse-glimmer):
+
+```bash
+./download-muse-glimmer-1.5.sh           # fetch NVFP4 model + DFlash2 drafter (~19.3 GB)
+./run-muse-glimmer-1.5.sh                # foreground, NVFP4 + Humming + DFlash2 + tools
+./run-muse-glimmer-1.5.sh --no-spec      # disable DFlash2 drafter
+./run-muse-glimmer-1.5.sh --bf16         # serve BF16 checkpoint + BF16 drafter (~65 GB)
+./run-muse-glimmer-1.5.sh --4bit-kv      # hybrid NVFP4 global / FP8 SWA KV cache
+DETACH=1 ./run-muse-glimmer-1.5.sh       # background server (RESTART=unless-stopped)
+```
+
+Requires a vLLM build at or after PR #76086 (2026-12-23, included in the
+`5a75d5f1` build in `build.lock`; `v0.36.0` branched earlier and does not
+include Muse Glimmer 1.5). `IMAGE=vllm/vllm-openai:muse-glimmer-15` also works
+as an official release-image fallback.
+
+- **Backends & DFlash2:** Uses the Humming W4A16 linear backend for NVFP4 W4A16
+  projections (`--kernel-config '{"linear_backend_per_quant":{"nvfp4_w4a16":"humming"}}'`;
+  persists `${CACHE_HOME}/humming:/root/.humming`) and FlashInfer CUTLASS NVFP4
+  for the MLPs, with DGX Spark's adaptive DFlash2 batch-size schedule
+  (`[[1,3,15],[4,15,7],[16,31,3],[32,64,2]]`).
+- **Sampling & reasoning:** `--generation-config auto` picks up Meta's defaults
+  (`temperature=1.0`, `top_p=0.95`, `top_k=64`, stop tokens `[200001, 200008]`).
+  `REASONING_EFFORT` defaults to **`high`** via `--default-chat-template-kwargs`
+  (the template supports `low`, `medium`, `high`, `xhigh` and defaults to
+  `xhigh`); clients can override per request via top-level `reasoning_effort`.
+  Both `muse_glimmer` reasoning and tool-call parsers are enabled by default
+  (reasoning arrives in `message.reasoning`, tool calls in `message.tool_calls`).
+- **Measured on the GB10 (`vllm-spark:5a75d5f1`, `GPU_MEM_UTIL=0.70`,
+  `MAX_MODEL_LEN=auto`):** loads 18.45 GiB in 5s, ready in ~4 min (~2.5 min is
+  profiling the 76,800-token video encoder cache, normal — not hung); auto-fits
+  the full **1,048,576** context with **4,563,725 KV tokens (4.35× concurrency
+  at 1M)**, breakable CUDA graphs without `torch.compile`, and ~30 GiB host
+  `MemAvailable` steady state. Single-stream decode measured **35–46 tok/s**
+  greedy prose (`3.54` tok/fwd) and **32.6 tok/s** sampled coding (`temp=1.0`,
+  `2.68` tok/fwd).
 
 ## Notes
 
