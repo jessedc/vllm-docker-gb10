@@ -28,7 +28,8 @@ DETACH=1 ./run.sh Qwen/Qwen3-8B          # detached server, restarts on boot
 ./run-qwen3.6-35b-a3b.sh [--mtp]                 # tuned preset for nvidia/Qwen3.6-35B-A3B-NVFP4
 ./run-gemma4-12b.sh [--no-tools]             # tuned preset for RedHatAI/gemma-4-12B-it-NVFP4 (multimodal)
 ./run-qwen3.8-27b-prismaaqua.sh [--no-spec]      # tuned preset for rdtand/Qwen3.8-27B-PrismaAQUA-5.5bit-vllm
-./run-inkling-2-mini.sh [--dspark] [--no-tools]  # thinkingmachines/Inkling-2-Mini (needs >= v0.35.0 or the 5abeebdb nightly build)
+./run-inkling-2-mini.sh [--dspark] [--no-tools]  # thinkingmachines/Inkling-2-Mini (needs >= v0.35.0 or nightly build)
+./run-muse-glimmer-1.5.sh [--bf16] [--no-spec]   # meta-models/Muse-Glimmer-1.5-30B-NVFP4 + DFlash2 (needs >= PR #76086 / 5a75d5f1 build)
 
 (cd observability && docker compose up -d) # Prometheus + Grafana on the server's /metrics (localhost:3000)
 
@@ -273,11 +274,7 @@ into `Dockerfile` → image tagged `vllm-spark:<short-commit>`, `:latest`, and
 - `run-inkling-2-mini.sh` serves `thinkingmachines/Inkling-2-Mini` (looped
   multimodal MoE, `Inkling2LoopForConditionalGeneration`, 26B/3.5B active,
   ModelOpt NVFP4 experts + MXFP8 last 4 layers, bundled DSpark draft). Landed in
-  PR #69028 (2026-11-21, in `v0.35.0+`); `build.lock` currently pins the
-  `5abeebdb` nightly build
-  (`./build.sh --vllm-ref 5abeebdb5b181f4c625f00d58ae0cabb58c179d0`, exact
-  base/source lockstep with `nightly-aarch64` `sha256:c5345009…`, torch
-  2.14.0+cu132, flashinfer 0.7.7, transformers 5.27.1). The official
+  PR #69028 (2026-11-21, in `v0.35.0+`). The official
   `vllm/vllm-openai:inkling-2-mini` image also works (pre-merge snapshot, CUDA
   13.0.3; smoke-tested) via `IMAGE=`. No `--quantization` (auto-detects as
   `inkling2`); `GPU_MEM_UTIL` defaults to **0.70** — on CUDA the unset default
@@ -300,3 +297,35 @@ into `Dockerfile` → image tagged `vllm-spark:<short-commit>`, `:latest`, and
   over-reserve on SM12x; keep `--max-num-seqs` low), #69241 (JSON-string tool
   arguments streaming as `''`; #69267 per-delta re-parse is fixed in `5abeebdb`
   — still prefer `stream=false` for tool turns).
+- `run-muse-glimmer-1.5.sh` serves `meta-models/Muse-Glimmer-1.5-30B-NVFP4`
+  (dense 29.6B multimodal — images + video, no audio — with 52 layers: 3×
+  2,048-token SWA + 1 global attention repeated 13×, 32 Q / 2 KV heads, 1M
+  native context) with **DFlash2** speculative decoding
+  (`meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant`, W4A16_NVFP4, on by
+  default; `--no-spec` disables) and the **Humming** W4A16 linear backend
+  (`--kernel-config '{"linear_backend_per_quant":{"nvfp4_w4a16":"humming"}}'`;
+  `--no-humming` skips; `--bf16` switches to the 59.6 GB BF16 checkpoint +
+  `-assistant`). **Image requirement:** needs vLLM `main` ≥ PR #76086
+  (2026-12-23, optimized decoder + breakable CUDA graphs without `torch.compile`
+  + dynamic `num_speculative_tokens_per_batch_size` + `humming-kernels 0.1.22`;
+  `v0.36.0` branched earlier and does NOT include Muse Glimmer 1.5). `build.lock`
+  now pins **`5a75d5f1`**
+  (`./build.sh --vllm-ref 5a75d5f1ae90e6fdc92997f247f6a850f01e6d12`, exact
+  base/source lockstep with `nightly-aarch64` `sha256:d58b84c3…`, torch
+  2.14.0+cu132, flashinfer 0.7.7, humming-kernels 0.1.22, transformers 5.27.1).
+  `IMAGE=vllm/vllm-openai:muse-glimmer-15` (arm64, CUDA 13.0) also works.
+  Persists `${CACHE_HOME}/humming:/root/.humming` alongside `/root/.cache` and
+  sets `VLLM_MAX_MEDIA_REQUEST_DECODE_BYTES=0` for long/high-res videos.
+  `--generation-config auto` loads Meta's sampling defaults (`temp=1.0`,
+  `top_p=0.95`, `top_k=64`, stop tokens `[200001, 200008]`). `REASONING_EFFORT`
+  defaults to **`high`** via `--default-chat-template-kwargs` (template supports
+  `low`/`medium`/`high`/`xhigh`, defaulting to `xhigh`; per-request overrides
+  work cleanly). **Measured** (image `5a75d5f1`, `GPU_MEM_UTIL=0.70`,
+  `MAX_MODEL_LEN=auto`): loads 18.45 GiB in 5s, ready in ~4 min (~2.5 min is
+  profiling the 76,800-token video encoder cache, normal — not hung); auto-fits
+  the full **1,048,576** context with **4,563,725 KV tokens (4.35× concurrency
+  at 1M)**, 101 FULL + 55 PIECEWISE + 32 DFlash2 FULL CUDA graphs, host
+  MemAvailable ~30 GiB; single-stream decode **35–46 tok/s** greedy prose (3.54
+  tok/fwd) and **32.6 tok/s** sampled coding (`temp=1.0`, 2.68 tok/fwd).
+  Verified: `muse_glimmer` reasoning + tool-calling round trip, `reasoning_effort`
+  overrides, and image vision input.
